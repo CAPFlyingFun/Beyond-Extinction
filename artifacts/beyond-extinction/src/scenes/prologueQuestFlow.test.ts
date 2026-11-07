@@ -94,6 +94,29 @@ test("resume phases restore the matching stable quest state", () => {
   });
 });
 
+test("a saved first coffee resumes at the second cup without duplicating pickup", () => {
+  const resumed = prologueQuestStateForResume("coffee", false, ["coffee"]);
+  assert.deepEqual(resumed, {
+    step: "coffee-2",
+    coffeeCount: 1,
+    hasBadge: false,
+    readerEnabled: false,
+  });
+  assert.equal(prologuePhaseFor(resumed), "coffee");
+  assert.strictEqual(advancePrologueQuest(resumed, { type: "TAKE_COFFEE", index: 0 }), resumed);
+  const both = advancePrologueQuest(resumed, { type: "TAKE_COFFEE", index: 1 });
+  assert.equal(both.coffeeCount, 2);
+  assert.equal(both.step, "reach-lab");
+});
+
+test("coffee resume counts only cups and caps restored progress at two", () => {
+  assert.equal(prologueQuestStateForResume("coffee", false, ["badge"]).step, "coffee-1");
+  assert.deepEqual(
+    prologueQuestStateForResume("coffee", false, ["coffee", "badge", "coffee", "coffee"]),
+    { step: "reach-lab", coffeeCount: 2, hasBadge: false, readerEnabled: true },
+  );
+});
+
 test("a saved badge resumes at the reader without replaying the search", () => {
   // Pickup keeps to-badge until the voice finishes; afterward saves use to-glass.
   for (const phase of ["to-badge", "to-glass"] as const) {

@@ -238,6 +238,7 @@ class PrologueCafeteriaScene implements IScene {
   // open + journal narration normally).
   private resumeAt: ResumePhase | null = null;
   private resumeHasBadge = false;
+  private resumeHeldItems: string[] = [];
   private coffeeCount = 0;
   private interactables: THREE.Object3D[] = [];
   private unsubClick?: () => void;
@@ -472,6 +473,7 @@ class PrologueCafeteriaScene implements IScene {
     if (resume && resume.scene === "prologue") {
       this.resumeAt = this.resolveResumePhase(resume.phase);
       this.resumeHasBadge = resume.inventory.hasBadge;
+      this.resumeHeldItems = [...resume.inventory.heldItems];
     }
 
     const scene = this.scene;
@@ -3006,17 +3008,15 @@ class PrologueCafeteriaScene implements IScene {
    * player inside a collider.
    */
   private resumeAtPhase(phase: ResumePhase): void {
-    this.questFlow = prologueQuestStateForResume(phase, this.resumeHasBadge);
-    if (this.questFlow.step === "scan-badge") phase = "to-glass";
+    this.questFlow = prologueQuestStateForResume(phase, this.resumeHasBadge, this.resumeHeldItems);
+    if (this.questFlow.step === "scan-badge" || this.questFlow.step === "reach-lab") phase = "to-glass";
     this.coffeeCount = this.questFlow.coffeeCount;
-    // Beats from to-glass onward all follow collecting both coffees.
-    const collectedCoffee = phase === "to-glass" || phase === "to-badge" || phase === "to-sarah";
-    if (collectedCoffee) {
-      for (const s of this.coffeeStations) s.parent?.remove(s);
-      this.coffeeStations = [];
-      this.spawnCoffee(0);
-      this.spawnCoffee(1);
-      PlayerInventory.hold("coffee");
+    // Restore each collected cup and leave only uncollected stations on the cart.
+    for (let i = 0; i < this.coffeeCount; i++) {
+      const station = this.coffeeStations.find((s) => s.userData.index === i);
+      station?.parent?.remove(station);
+      this.coffeeStations = this.coffeeStations.filter((s) => s !== station);
+      this.spawnCoffee(i);
       PlayerInventory.hold("coffee");
     }
     if (phase === "to-badge") {

@@ -43,6 +43,7 @@ export function initialPrologueQuestState(): PrologueQuestState {
 export function prologueQuestStateForResume(
   phase: "coffee" | "to-glass" | "to-badge" | "to-sarah",
   hasSavedBadge = false,
+  savedHeldItems: readonly string[] = [],
 ): PrologueQuestState {
   // A reload cannot resume an in-flight voice. Keep the collected badge and
   // resume at its next stable interaction, with the door still awaiting a scan.
@@ -51,6 +52,14 @@ export function prologueQuestStateForResume(
   }
   switch (phase) {
     case "coffee":
+      // Coffee pickup is saved as inventory even while the phase is still
+      // coffee. Rebuild the next objective instead of starting the cart over.
+      if (savedHeldItems.filter((item) => item === "coffee").length >= 2) {
+        return { step: "reach-lab", coffeeCount: 2, hasBadge: false, readerEnabled: true };
+      }
+      if (savedHeldItems.includes("coffee")) {
+        return { step: "coffee-2", coffeeCount: 1, hasBadge: false, readerEnabled: false };
+      }
       return initialPrologueQuestState();
     case "to-glass":
       return {
