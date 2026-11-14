@@ -58,6 +58,7 @@ import { SaveManager } from "../engine/SaveManager";
 import { MarkerStore } from "../engine/MarkerStore";
 import { spawnSceneMarkers } from "../engine/MarkerEditor";
 import { AnimStore } from "../engine/AnimStore";
+import { reachablePrologueTarget } from "./prologueInteractionReach";
 import {
   advancePrologueQuest,
   initialPrologueQuestState,
@@ -659,8 +660,8 @@ class PrologueCafeteriaScene implements IScene {
       lookSensitivity: this.lookSensitivity(),
     });
     this.player.onInteract(() => this.fpTryInteract());
-    // Touch: long-press directly on the highlighted item to interact.
-    this.unsubLongPress = this.ctx.input.onLongPress((p) => this.onLongPressInteract(p));
+    // Touch uses the same nearby objective as the keyboard and prompt.
+    this.unsubLongPress = this.ctx.input.onLongPress(() => this.fpTryInteract());
 
     this.director = new SequenceDirector({
       playVoice: (id) => this.awaitVoice(id),
@@ -3153,54 +3154,28 @@ class PrologueCafeteriaScene implements IScene {
     return (Math.atan2(to.x - from.x, -(to.z - from.z)) * 180) / Math.PI;
   }
 
-  /**
-   * Interact pressed in first person. Dispatches on the current phase: collect
-   * the cup under the crosshair during "coffee", or trigger the corresponding
-   * story beat (deliver to Sarah / stabilise the console / reach Sarah) once the
-   * player has walked up to that objective in first person.
-   */
-  /** Desktop E/Space: act on whatever the crosshair currently frames. */
+  /** Use the prompted objective only if it is still active and in reach. */
   private fpTryInteract(): void {
-    const target = this.currentFpTarget;
-    if (!target) return;
-    // Consume the target immediately so a repeated interact in the same frame
-    // (E/Space key-repeat) can't fire the same beat twice before
-    // updateFirstPerson recomputes the crosshair target next frame.
+    if (!this.ownership.is("player")) return;
+    const target = this.fpReachableTarget();
+    if (!target || target !== this.currentFpTarget) return;
+    // Consume the target so repeated input in this frame cannot use it twice.
     this.currentFpTarget = null;
     this.player.setInteractPrompt(null);
     this.performInteract(target);
   }
 
-  /**
-   * Touch: a long-press. Interaction is "long-press the item" — so if the touch
-   * ray hits the current objective, OR the player is simply within reach of it
-   * (fingers are imprecise), act on it. One objective is live per phase, so this
-   * reads as "long-press the glowing thing." Future multi-item scenes (the
-   * island) can branch here into a radial menu instead of interacting directly.
-   */
-  private onLongPressInteract(pointer: THREE.Vector2): void {
-    if (!this.ownership.is("player")) return;
-    const active = this.fpActiveTarget();
-    if (!active) return;
-    const hits = this.ctx.input.intersect(this.camera, [active], pointer);
-    let hit = hits.length > 0;
-    if (!hit) {
-      // Reach fallback: long-press anywhere while standing at the objective.
-      active.getWorldPosition(this.fpAim);
-      const d = Math.hypot(
-        this.fpAim.x - this.player.position.x,
-        this.fpAim.z - this.player.position.z,
-      );
-      hit = d <= this.fpReach();
-    }
-    if (!hit) return;
-    this.currentFpTarget = null;
-    this.player.setInteractPrompt(null);
-    this.performInteract(active);
+  /** The one active objective can be used without precise aim when in reach. */
+  private fpReachableTarget(): THREE.Object3D | null {
+    return reachablePrologueTarget(
+      this.fpActiveTarget(),
+      this.player.position,
+      this.fpReach(),
+      this.fpAim,
+    );
   }
 
-  /** Run the interaction for `target` in the current phase (shared by the
-   * crosshair E-key path and the long-press-on-item touch path). */
+  /** Run the interaction for the current phase's target. */
   private performInteract(target: THREE.Object3D): void {
     const kind = target.userData.kind as string | undefined;
     if (this.phase === "coffee") {
@@ -3288,7 +3263,7 @@ class PrologueCafeteriaScene implements IScene {
   /**
    * Per-frame first-person step: move + look (collision via resolveMove), keep
    * Jack's body under the camera, and surface the interact prompt when the
-   * current phase's objective is in range and roughly under the crosshair.
+   * current phase's objective is in range.
    */
   private updateFirstPerson(dt: number): void {
     const { moving } = this.player.update(dt, this.fpResolveMove);
@@ -3323,21 +3298,7 @@ class PrologueCafeteriaScene implements IScene {
     actor.position.z = this.player.position.z;
     this.applyLocomotion(actor, moving, dt);
 
-    const active = this.fpActiveTarget();
-    let target: THREE.Object3D | null = null;
-    if (active) {
-      // Interaction is now "press & hold the item" and also works whenever the
-      // objective is simply within reach (see onLongPressInteract), so surface
-      // the prompt on horizontal distance alone — no precise crosshair aim
-      // needed. Ignore the ~6u eye height so floor/counter-height objectives
-      // aren't pushed out of range by the vertical gap.
-      active.getWorldPosition(this.fpAim);
-      const dist = Math.hypot(
-        this.fpAim.x - this.player.position.x,
-        this.fpAim.z - this.player.position.z,
-      );
-      if (dist <= this.fpReach()) target = active;
-    }
+    const target = this.fpReachableTarget();
     if (target !== this.currentFpTarget) {
       this.currentFpTarget = target;
       this.player.setInteractPrompt(target ? this.fpPromptText() : null);
