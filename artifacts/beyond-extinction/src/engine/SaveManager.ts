@@ -38,6 +38,25 @@ export interface SaveSnapshot {
 
 type SaveBook = Partial<Record<SaveSlot, SaveSnapshot>>;
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** Browser storage is untyped: version alone cannot make a save resumable. */
+function isSnapshot(value: unknown): value is SaveSnapshot {
+  if (!isRecord(value) || !isRecord(value.inventory)) return false;
+  return value.version === SAVE_VERSION &&
+    typeof value.savedAt === "number" && Number.isFinite(value.savedAt) &&
+    value.savedAt >= 0 &&
+    typeof value.label === "string" &&
+    typeof value.scene === "string" && value.scene.length > 0 &&
+    (value.phase === undefined || typeof value.phase === "string") &&
+    typeof value.inventory.hasBadge === "boolean" &&
+    Array.isArray(value.inventory.heldItems) &&
+    value.inventory.heldItems.every((item: unknown) => typeof item === "string") &&
+    (value.flags === undefined || isRecord(value.flags));
+}
+
 class SaveManagerImpl {
   /** Set by the menu before opening a scene; the scene consumes it on enter. */
   private pendingResume: SaveSnapshot | null = null;
@@ -46,8 +65,13 @@ class SaveManagerImpl {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return {};
-      const book = JSON.parse(raw) as SaveBook;
-      return book && typeof book === "object" ? book : {};
+      const parsed: unknown = JSON.parse(raw);
+      if (!isRecord(parsed)) return {};
+      const book: SaveBook = {};
+      for (const slot of SAVE_SLOTS) {
+        if (isSnapshot(parsed[slot])) book[slot] = parsed[slot];
+      }
+      return book;
     } catch {
       return {};
     }
