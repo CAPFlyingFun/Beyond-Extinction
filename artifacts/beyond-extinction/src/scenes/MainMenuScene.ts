@@ -19,6 +19,17 @@ const SCENE_FACTORIES: Record<string, SceneFactory> = {
   "kauai-stream": createKauaiStreamScene,
 };
 
+/** Return only an explicitly registered factory; plain object prototypes are not scene ids. */
+function sceneFactoryFor(snap: SaveSnapshot): SceneFactory | undefined {
+  return Object.prototype.hasOwnProperty.call(SCENE_FACTORIES, snap.scene)
+    ? SCENE_FACTORIES[snap.scene]
+    : undefined;
+}
+
+function canResumeSave(snap: SaveSnapshot): boolean {
+  return sceneFactoryFor(snap) !== undefined;
+}
+
 /** A short "when" string (e.g. "2m ago", "yesterday") for the Load list. */
 function timeAgo(ms: number, now: number): string {
   const s = Math.max(0, Math.round((now - ms) / 1000));
@@ -162,14 +173,14 @@ class MainMenuScene implements IScene {
 
     // Continue → resume the most recent save. Load → pick from all slots. Both
     // are disabled (dimmed) until at least one save exists.
-    const hasSave = SaveManager.hasAny();
+    const hasSave = SaveManager.hasAny(canResumeSave);
     const continueBtn = el.querySelector<HTMLButtonElement>('[data-action="continue"]');
     const loadBtn = el.querySelector<HTMLButtonElement>('[data-action="load"]');
     if (continueBtn) continueBtn.disabled = !hasSave;
     if (loadBtn) loadBtn.disabled = !hasSave;
 
     continueBtn?.addEventListener("click", () => {
-      const latest = SaveManager.latest();
+      const latest = SaveManager.latest(canResumeSave);
       if (!latest) {
         this.ctx.audio.playSfx("ui-select");
         this.ctx.overlays.showToast("No saved game yet");
@@ -209,7 +220,7 @@ class MainMenuScene implements IScene {
    */
   private resume(snap: SaveSnapshot): void {
     if (this.starting) return;
-    const factory = SCENE_FACTORIES[snap.scene];
+    const factory = sceneFactoryFor(snap);
     if (!factory) {
       this.ctx.overlays.showToast("This save can't be opened");
       return;
@@ -235,6 +246,9 @@ class MainMenuScene implements IScene {
         const slotName = isAuto ? "Autosave" : `Manual ${slot.split("-")[1]}`;
         if (!snap) {
           return `<div class="be-load__row be-load__row--empty"><span class="be-load__slot">${slotName}</span><span class="be-load__meta">Empty</span></div>`;
+        }
+        if (!canResumeSave(snap)) {
+          return `<div class="be-load__row be-load__row--empty"><span class="be-load__slot">${slotName}</span><span class="be-load__meta">Unavailable</span></div>`;
         }
         return `<button class="be-load__row" data-slot="${slot}">
             <span class="be-load__slot">${slotName}</span>
