@@ -37,6 +37,7 @@ export interface SaveSnapshot {
 }
 
 type SaveBook = Partial<Record<SaveSlot, SaveSnapshot>>;
+type SavePredicate = (snapshot: SaveSnapshot) => boolean;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -105,19 +106,19 @@ class SaveManagerImpl {
   }
 
   /** The most recently written valid save across all slots (for "Continue"). */
-  latest(): { slot: SaveSlot; snap: SaveSnapshot } | null {
+  latest(canResume: SavePredicate = () => true): { slot: SaveSlot; snap: SaveSnapshot } | null {
     const book = this.read();
     let best: { slot: SaveSlot; snap: SaveSnapshot } | null = null;
     for (const slot of SAVE_SLOTS) {
       const snap = book[slot];
-      if (!snap || snap.version !== SAVE_VERSION) continue;
+      if (!snap || snap.version !== SAVE_VERSION || !canResume(snap)) continue;
       if (!best || snap.savedAt > best.snap.savedAt) best = { slot, snap };
     }
     return best;
   }
 
-  hasAny(): boolean {
-    return this.latest() !== null;
+  hasAny(canResume?: SavePredicate): boolean {
+    return this.latest(canResume) !== null;
   }
 
   /** All slots with their snapshot (or null) for the Load menu, in slot order. */
