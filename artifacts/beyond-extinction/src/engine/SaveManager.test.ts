@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { SaveManager } from "./SaveManager.ts";
+import { SaveManager, type SaveSnapshot } from "./SaveManager.ts";
 
 function storageFor(t: TestContext, book: unknown): Storage {
   const values = new Map([["beyond-extinction.saves.v1", JSON.stringify(book)]]);
@@ -62,6 +62,35 @@ test("malformed save fields never become resumable slots", (t) => {
     assert.equal(SaveManager.hasAny(), false);
     assert.ok(SaveManager.list().every((slot) => slot.snap === null));
   }
+});
+
+
+test("Continue skips newer saves for scenes this build cannot open", (t) => {
+  storageFor(t, {
+    autosave: { ...valid, scene: "removed-scene", savedAt: 300 },
+    "manual-1": { ...valid, scene: "prologue", savedAt: 200 },
+    "manual-2": { ...valid, scene: "constructor", savedAt: 400 },
+  });
+  const canResume = (snap: SaveSnapshot) =>
+    ["prologue", "island", "kauai-stream"].includes(snap.scene);
+
+  // Unfiltered history still exposes the newest snapshot for diagnostics,
+  // while Continue falls back to the newest scene supported by this build.
+  assert.equal(SaveManager.latest()?.slot, "manual-2");
+  assert.equal(SaveManager.latest(canResume)?.slot, "manual-1");
+  assert.equal(SaveManager.hasAny(canResume), true);
+});
+
+test("Continue has no candidate when every valid save targets an unsupported scene", (t) => {
+  storageFor(t, {
+    autosave: { ...valid, scene: "removed-scene", savedAt: 300 },
+    "manual-1": { ...valid, scene: "constructor", savedAt: 200 },
+  });
+  const canResume = (snap: SaveSnapshot) =>
+    ["prologue", "island", "kauai-stream"].includes(snap.scene);
+
+  assert.equal(SaveManager.latest(canResume), null);
+  assert.equal(SaveManager.hasAny(canResume), false);
 });
 
 test("writing a new checkpoint keeps other valid slots and scene flags", (t) => {
