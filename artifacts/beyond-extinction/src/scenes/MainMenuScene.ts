@@ -171,13 +171,14 @@ class MainMenuScene implements IScene {
       this.startNewGame();
     });
 
-    // Continue → resume the most recent save. Load → pick from all slots. Both
-    // are disabled (dimmed) until at least one save exists.
-    const hasSave = SaveManager.hasAny(canResumeSave);
+    // Continue → newest save for a scene this build knows how to open.
+    // Load → inspect every valid slot, including unsupported legacy scenes.
+    const hasAnySave = SaveManager.hasAny();
+    const hasResumableSave = SaveManager.hasAny(canResumeSave);
     const continueBtn = el.querySelector<HTMLButtonElement>('[data-action="continue"]');
     const loadBtn = el.querySelector<HTMLButtonElement>('[data-action="load"]');
-    if (continueBtn) continueBtn.disabled = !hasSave;
-    if (loadBtn) loadBtn.disabled = !hasSave;
+    if (continueBtn) continueBtn.disabled = !hasResumableSave;
+    if (loadBtn) loadBtn.disabled = !hasAnySave;
 
     continueBtn?.addEventListener("click", () => {
       const latest = SaveManager.latest(canResumeSave);
@@ -216,7 +217,7 @@ class MainMenuScene implements IScene {
   /**
    * Resume a saved game: stash the snapshot for the target scene to consume on
    * enter (restores inventory + jumps to the saved beat), then open that scene.
-   * Falls back to a fresh New Game if the save points at an unknown scene id.
+   * Reject unregistered scene ids rather than invoking an inherited object property.
    */
   private resume(snap: SaveSnapshot): void {
     if (this.starting) return;
