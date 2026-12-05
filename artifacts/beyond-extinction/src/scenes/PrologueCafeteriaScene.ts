@@ -2951,7 +2951,7 @@ class PrologueCafeteriaScene implements IScene {
 
   /** Manual save (from the inventory screen) into the first manual slot. */
   private manualSave(): void {
-    SaveManager.save("manual-1", {
+    const saved = SaveManager.save("manual-1", {
       label: this.phaseLabel(),
       scene: "prologue",
       phase: this.phase,
@@ -2960,7 +2960,7 @@ class PrologueCafeteriaScene implements IScene {
         heldItems: [...PlayerInventory.heldItems],
       },
     });
-    this.ctx.overlays.showToast("Game saved");
+    this.ctx.overlays.showToast(saved ? "Game saved" : "Save failed — storage unavailable");
   }
 
   /** Autosave the current beat + inventory. Called at each walking checkpoint. */

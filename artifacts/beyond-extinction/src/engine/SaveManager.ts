@@ -78,25 +78,26 @@ class SaveManagerImpl {
     }
   }
 
-  private write(book: SaveBook): void {
+  private write(book: SaveBook): boolean {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(book));
+      return true;
     } catch {
-      // Storage unavailable (private mode / quota) — saves just don't persist.
+      // Storage unavailable (private mode / quota).
+      return false;
     }
   }
 
   /** Write a snapshot to a slot. `savedAt`/`version` are stamped here. */
-  save(slot: SaveSlot, snap: Omit<SaveSnapshot, "version" | "savedAt">): SaveSnapshot {
+  save(slot: SaveSlot, snap: Omit<SaveSnapshot, "version" | "savedAt">): SaveSnapshot | null {
     const full: SaveSnapshot = { ...snap, version: SAVE_VERSION, savedAt: Date.now() };
     const book = this.read();
     book[slot] = full;
-    this.write(book);
-    return full;
+    return this.write(book) ? full : null;
   }
 
   /** Autosave convenience — always the `autosave` slot. */
-  autosave(snap: Omit<SaveSnapshot, "version" | "savedAt">): SaveSnapshot {
+  autosave(snap: Omit<SaveSnapshot, "version" | "savedAt">): SaveSnapshot | null {
     return this.save("autosave", snap);
   }
 

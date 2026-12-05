@@ -104,3 +104,16 @@ test("writing a new checkpoint keeps other valid slots and scene flags", (t) => 
   assert.equal(SaveManager.load("manual-2"), null);
   assert.equal(SaveManager.latest()?.slot, "autosave");
 });
+
+test("save reports a storage write failure instead of claiming persistence", (t) => {
+  const storage = storageFor(t, { "manual-1": valid });
+  storage.setItem = () => { throw new Error("quota exceeded"); };
+
+  const saved = SaveManager.save("manual-1", {
+    label: "Coffee 2", scene: "prologue", phase: "coffee",
+    inventory: { hasBadge: false, heldItems: ["coffee"] },
+  });
+
+  assert.equal(saved, null);
+  assert.deepEqual(SaveManager.load("manual-1"), valid);
+});
