@@ -58,6 +58,15 @@ import { SaveManager } from "../engine/SaveManager";
 import { MarkerStore } from "../engine/MarkerStore";
 import { spawnSceneMarkers } from "../engine/MarkerEditor";
 import { AnimStore } from "../engine/AnimStore";
+import { reachablePrologueTarget } from "./prologueInteractionReach";
+import {
+  advancePrologueQuest,
+  initialPrologueQuestState,
+  prologuePhaseFor,
+  prologueQuestStateForResume,
+  type PrologueQuestEvent,
+  type PrologueQuestState,
+} from "./prologueQuestFlow";
 
 /**
  * Total run-time (ms) of the opening narration timeline — the baked VO lengths
@@ -118,6 +127,8 @@ type Phase =
   | "sarah-power" // PLAYER controls Sarah: cross to the power unit and restore
   | "cutscene" // closing pull-to-core tableau
   | "done";
+
+type ResumePhase = Extract<Phase, "coffee" | "to-glass" | "to-badge" | "to-sarah">;
 
 /**
  * The prologue's ordered objective beats, keyed by stable id — the exact
@@ -222,10 +233,13 @@ class PrologueCafeteriaScene implements IScene {
   private mainLights: THREE.Light[] = [];
 
   private phase: Phase = "coffee";
+  private questFlow: PrologueQuestState = initialPrologueQuestState();
   // The walking beat to resume at when the player picked "Continue" — resolved
   // from the pending save snapshot in enter(). null = a fresh run (play the cold
   // open + journal narration normally).
-  private resumeAt: Phase | null = null;
+  private resumeAt: ResumePhase | null = null;
+  private resumeHasBadge = false;
+  private resumeHeldItems: string[] = [];
   private coffeeCount = 0;
   private interactables: THREE.Object3D[] = [];
   private unsubClick?: () => void;
@@ -459,6 +473,8 @@ class PrologueCafeteriaScene implements IScene {
     const resume = SaveManager.consumeResume();
     if (resume && resume.scene === "prologue") {
       this.resumeAt = this.resolveResumePhase(resume.phase);
+      this.resumeHasBadge = resume.inventory.hasBadge;
+      this.resumeHeldItems = [...resume.inventory.heldItems];
     }
 
     const scene = this.scene;
@@ -644,8 +660,8 @@ class PrologueCafeteriaScene implements IScene {
       lookSensitivity: this.lookSensitivity(),
     });
     this.player.onInteract(() => this.fpTryInteract());
-    // Touch: long-press directly on the highlighted item to interact.
-    this.unsubLongPress = this.ctx.input.onLongPress((p) => this.onLongPressInteract(p));
+    // Touch uses the same nearby objective as the keyboard and prompt.
+    this.unsubLongPress = this.ctx.input.onLongPress(() => this.fpTryInteract());
 
     this.director = new SequenceDirector({
       playVoice: (id) => this.awaitVoice(id),
@@ -676,6 +692,8 @@ class PrologueCafeteriaScene implements IScene {
     // Interaction.
     this.unsubClick = this.ctx.input.onClick(() => this.handleClick());
 
+    this.questFlow = initialPrologueQuestState();
+    this.coffeeCount = 0;
     this.phase = "coffee";
     this.ctx.quest.configure(prologueObjectives);
 
@@ -2885,6 +2903,29 @@ class PrologueCafeteriaScene implements IScene {
     this.checkpoint();
   }
 
+  /** Advance the pure lab quest reducer, then mirror its stable state into the
+   * scene and QuestManager. Async pacing, audio and world animation stay here;
+   * ordering and duplicate rejection live in prologueQuestFlow.ts. */
+  private advanceQuest(event: PrologueQuestEvent): boolean {
+    const previous = this.questFlow;
+    const next = advancePrologueQuest(previous, event);
+    if (next === previous) return false;
+
+    this.questFlow = next;
+    this.coffeeCount = next.coffeeCount;
+    this.phase = prologuePhaseFor(next);
+
+    if (next.step !== previous.step) {
+      this.currentFpTarget = null;
+      if (next.step === "complete") {
+        this.ctx.quest.complete(previous.step);
+      } else {
+        this.ctx.quest.complete(previous.step, { nextId: next.step });
+      }
+    }
+    return true;
+  }
+
   // ---------- Save checkpoints & resume ----------
 
   /**
@@ -2910,7 +2951,7 @@ class PrologueCafeteriaScene implements IScene {
 
   /** Manual save (from the inventory screen) into the first manual slot. */
   private manualSave(): void {
-    SaveManager.save("manual-1", {
+    const saved = SaveManager.save("manual-1", {
       label: this.phaseLabel(),
       scene: "prologue",
       phase: this.phase,
@@ -2919,7 +2960,7 @@ class PrologueCafeteriaScene implements IScene {
         heldItems: [...PlayerInventory.heldItems],
       },
     });
-    this.ctx.overlays.showToast("Game saved");
+    this.ctx.overlays.showToast(saved ? "Game saved" : "Save failed — storage unavailable");
   }
 
   /** Autosave the current beat + inventory. Called at each walking checkpoint. */
@@ -2941,7 +2982,7 @@ class PrologueCafeteriaScene implements IScene {
    * the scripted accident/cutscene fold back to the last walkable beat (the
    * player re-plays that short stretch rather than resuming inside a cutscene).
    */
-  private resolveResumePhase(saved: string | undefined): Phase {
+  private resolveResumePhase(saved: string | undefined): ResumePhase {
     switch (saved) {
       case "to-glass":
       case "knock":
@@ -2967,24 +3008,24 @@ class PrologueCafeteriaScene implements IScene {
    * open. Positions are nudged onto open floor so a resume can never wedge the
    * player inside a collider.
    */
-  private resumeAtPhase(phase: Phase): void {
-    // Beats from to-glass onward all follow collecting both coffees.
-    const collectedCoffee = phase === "to-glass" || phase === "to-badge" || phase === "to-sarah";
-    if (collectedCoffee) {
-      this.coffeeCount = 2;
-      for (const s of this.coffeeStations) s.parent?.remove(s);
-      this.coffeeStations = [];
-      this.spawnCoffee(0);
-      this.spawnCoffee(1);
-      PlayerInventory.hold("coffee");
+  private resumeAtPhase(phase: ResumePhase): void {
+    this.questFlow = prologueQuestStateForResume(phase, this.resumeHasBadge, this.resumeHeldItems);
+    if (this.questFlow.step === "scan-badge" || this.questFlow.step === "reach-lab") phase = "to-glass";
+    this.coffeeCount = this.questFlow.coffeeCount;
+    // Restore each collected cup and leave only uncollected stations on the cart.
+    for (let i = 0; i < this.coffeeCount; i++) {
+      const station = this.coffeeStations.find((s) => s.userData.index === i);
+      station?.parent?.remove(station);
+      this.coffeeStations = this.coffeeStations.filter((s) => s !== station);
+      this.spawnCoffee(i);
       PlayerInventory.hold("coffee");
     }
     if (phase === "to-badge") {
       // The reader already denied access once, so re-scanning goes to the knock.
       this.glassDenied = true;
     }
-    if (phase === "to-sarah") {
-      // Badge found and scanned: remove the prop, hold it, and open the door.
+    if (this.questFlow.hasBadge) {
+      // Restore a collected badge even when the player saved before scanning it.
       PlayerInventory.hasBadge = true;
       PlayerInventory.hold("badge");
       if (this.badgeProp) {
@@ -2993,7 +3034,7 @@ class PrologueCafeteriaScene implements IScene {
       }
       this.glassDenied = true;
       this.badgeSpotted = true;
-      this.glassDoor?.openPermanently();
+      if (phase === "to-sarah") this.glassDoor?.openPermanently();
     }
 
     // Drop the player at a sensible spot facing their next objective.
@@ -3036,15 +3077,7 @@ class PrologueCafeteriaScene implements IScene {
     this.camera.updateProjectionMatrix();
     this.cameraDirector.cut();
 
-    const objective =
-      phase === "to-glass"
-        ? "reach-lab"
-        : phase === "to-badge"
-          ? "find-badge"
-          : phase === "to-sarah"
-            ? "reach-sarah"
-            : "coffee-1";
-    this.ctx.quest.activate(objective);
+    this.ctx.quest.activate(this.questFlow.step);
     this.ctx.overlays.showHint(this.phaseLabel().replace("Prologue — ", ""));
   }
 
@@ -3121,54 +3154,28 @@ class PrologueCafeteriaScene implements IScene {
     return (Math.atan2(to.x - from.x, -(to.z - from.z)) * 180) / Math.PI;
   }
 
-  /**
-   * Interact pressed in first person. Dispatches on the current phase: collect
-   * the cup under the crosshair during "coffee", or trigger the corresponding
-   * story beat (deliver to Sarah / stabilise the console / reach Sarah) once the
-   * player has walked up to that objective in first person.
-   */
-  /** Desktop E/Space: act on whatever the crosshair currently frames. */
+  /** Use the prompted objective only if it is still active and in reach. */
   private fpTryInteract(): void {
-    const target = this.currentFpTarget;
-    if (!target) return;
-    // Consume the target immediately so a repeated interact in the same frame
-    // (E/Space key-repeat) can't fire the same beat twice before
-    // updateFirstPerson recomputes the crosshair target next frame.
+    if (!this.ownership.is("player")) return;
+    const target = this.fpReachableTarget();
+    if (!target || target !== this.currentFpTarget) return;
+    // Consume the target so repeated input in this frame cannot use it twice.
     this.currentFpTarget = null;
     this.player.setInteractPrompt(null);
     this.performInteract(target);
   }
 
-  /**
-   * Touch: a long-press. Interaction is "long-press the item" — so if the touch
-   * ray hits the current objective, OR the player is simply within reach of it
-   * (fingers are imprecise), act on it. One objective is live per phase, so this
-   * reads as "long-press the glowing thing." Future multi-item scenes (the
-   * island) can branch here into a radial menu instead of interacting directly.
-   */
-  private onLongPressInteract(pointer: THREE.Vector2): void {
-    if (!this.ownership.is("player")) return;
-    const active = this.fpActiveTarget();
-    if (!active) return;
-    const hits = this.ctx.input.intersect(this.camera, [active], pointer);
-    let hit = hits.length > 0;
-    if (!hit) {
-      // Reach fallback: long-press anywhere while standing at the objective.
-      active.getWorldPosition(this.fpAim);
-      const d = Math.hypot(
-        this.fpAim.x - this.player.position.x,
-        this.fpAim.z - this.player.position.z,
-      );
-      hit = d <= this.fpReach();
-    }
-    if (!hit) return;
-    this.currentFpTarget = null;
-    this.player.setInteractPrompt(null);
-    this.performInteract(active);
+  /** The one active objective can be used without precise aim when in reach. */
+  private fpReachableTarget(): THREE.Object3D | null {
+    return reachablePrologueTarget(
+      this.fpActiveTarget(),
+      this.player.position,
+      this.fpReach(),
+      this.fpAim,
+    );
   }
 
-  /** Run the interaction for `target` in the current phase (shared by the
-   * crosshair E-key path and the long-press-on-item touch path). */
+  /** Run the interaction for the current phase's target. */
   private performInteract(target: THREE.Object3D): void {
     const kind = target.userData.kind as string | undefined;
     if (this.phase === "coffee") {
@@ -3256,7 +3263,7 @@ class PrologueCafeteriaScene implements IScene {
   /**
    * Per-frame first-person step: move + look (collision via resolveMove), keep
    * Jack's body under the camera, and surface the interact prompt when the
-   * current phase's objective is in range and roughly under the crosshair.
+   * current phase's objective is in range.
    */
   private updateFirstPerson(dt: number): void {
     const { moving } = this.player.update(dt, this.fpResolveMove);
@@ -3291,21 +3298,7 @@ class PrologueCafeteriaScene implements IScene {
     actor.position.z = this.player.position.z;
     this.applyLocomotion(actor, moving, dt);
 
-    const active = this.fpActiveTarget();
-    let target: THREE.Object3D | null = null;
-    if (active) {
-      // Interaction is now "press & hold the item" and also works whenever the
-      // objective is simply within reach (see onLongPressInteract), so surface
-      // the prompt on horizontal distance alone — no precise crosshair aim
-      // needed. Ignore the ~6u eye height so floor/counter-height objectives
-      // aren't pushed out of range by the vertical gap.
-      active.getWorldPosition(this.fpAim);
-      const dist = Math.hypot(
-        this.fpAim.x - this.player.position.x,
-        this.fpAim.z - this.player.position.z,
-      );
-      if (dist <= this.fpReach()) target = active;
-    }
+    const target = this.fpReachableTarget();
     if (target !== this.currentFpTarget) {
       this.currentFpTarget = target;
       this.player.setInteractPrompt(target ? this.fpPromptText() : null);
@@ -3502,6 +3495,9 @@ class PrologueCafeteriaScene implements IScene {
   private pickUpCoffee(station: THREE.Object3D): void {
     if (this.coffeeCount >= 2) return;
     const idx = (station.userData.index as number) ?? this.coffeeCount;
+    if ((idx !== 0 && idx !== 1) || !this.advanceQuest({ type: "TAKE_COFFEE", index: idx })) {
+      return;
+    }
     // Plant Jack and turn him to the cup he's collecting — no walking between
     // cups. (The pickup "reach" gesture is intentionally disabled for now; the
     // shared gesture system stays wired via playGesture for a future clip.)
@@ -3513,17 +3509,11 @@ class PrologueCafeteriaScene implements IScene {
     station.parent?.remove(station);
     this.coffeeStations = this.coffeeStations.filter((s) => s !== station);
     this.spawnCoffee(idx);
-    this.coffeeCount++;
     PlayerInventory.hold("coffee"); // both cups tracked in held_items
     this.ctx.overlays.hideHint();
-    if (this.coffeeCount === 1) {
-      this.ctx.quest.complete("coffee-1", { nextId: "coffee-2" });
-    } else {
+    if (this.coffeeCount === 2) {
       // Both cups in hand: stay in first person and head for Lab Seven. Next stop
       // is the badge reader at the glass door — which will deny access (no badge).
-      this.phase = "to-glass";
-      this.currentFpTarget = null;
-      this.ctx.quest.complete("coffee-2", { nextId: "reach-lab" });
       this.ctx.overlays.showHint("Take the coffees to Lab Seven — badge in at the door");
       this.checkpoint();
     }
@@ -3537,15 +3527,13 @@ class PrologueCafeteriaScene implements IScene {
    * the glass door permanently.
    */
   private async onUseBadgeReader(): Promise<void> {
-    if (PlayerInventory.hasBadge) {
+    if (this.questFlow.hasBadge) {
+      if (!this.advanceQuest({ type: "USE_READER" })) return;
       // Valid scan: green light, permanent open, on to Sarah.
       this.ctx.audio.playSfx("badge-accept");
       if (this.badgeReaderLight) this.badgeReaderLight.emissive.setHex(0x2ad24a);
       this.glassDoor?.openPermanently();
-      this.ctx.quest.complete("scan-badge", { nextId: "reach-sarah" });
       this.ctx.overlays.showToast("ACCESS GRANTED");
-      this.phase = "to-sarah";
-      this.currentFpTarget = null;
       this.checkpoint();
       return;
     }
@@ -3561,10 +3549,11 @@ class PrologueCafeteriaScene implements IScene {
     await this.wait(1400);
     if (this.disposed) return;
     if (this.badgeReaderLight) this.badgeReaderLight.emissiveIntensity = 2.5;
-    this.ctx.quest.complete("reach-lab", { nextId: "knock" });
+    if (!this.advanceQuest({ type: "USE_READER" })) {
+      this.ctx.input.setEnabled(true);
+      return;
+    }
     this.ctx.overlays.showHint("Access denied. Knock on the lab door");
-    this.phase = "knock";
-    this.currentFpTarget = null;
     this.ctx.input.setEnabled(true);
   }
 
@@ -3590,11 +3579,11 @@ class PrologueCafeteriaScene implements IScene {
     } finally {
       if (!this.disposed) {
         this.ctx.dialogue.hideSubtitle();
-        this.ctx.quest.complete("knock", { nextId: "find-badge" });
-        this.ctx.overlays.showHint("Find your badge — check the server room");
-        this.phase = "to-badge";
+        if (this.advanceQuest({ type: "KNOCK" })) {
+          this.ctx.overlays.showHint("Find your badge — check the server room");
+          this.checkpoint();
+        }
         this.ctx.input.setEnabled(true);
-        this.checkpoint();
       }
     }
   }
@@ -3636,7 +3625,7 @@ class PrologueCafeteriaScene implements IScene {
 
   /** USE on the dropped badge: has_badge = true and the badge prop disappears. */
   private onPickUpBadge(): void {
-    if (PlayerInventory.hasBadge) return;
+    if (PlayerInventory.hasBadge || !this.advanceQuest({ type: "TAKE_BADGE" })) return;
     PlayerInventory.hasBadge = true;
     PlayerInventory.hold("badge");
     this.ctx.audio.playSfx("badge-pickup");
@@ -3644,8 +3633,6 @@ class PrologueCafeteriaScene implements IScene {
       this.badgeProp.parent?.remove(this.badgeProp);
       this.badgeProp = undefined;
     }
-    this.currentFpTarget = null;
-    this.ctx.quest.complete("find-badge", { nextId: "scan-badge" });
     this.ctx.overlays.showHint("Badge found. Return to the Lab Seven door and scan in");
     // The "There it is..." line already fired on proximity; matching Godot, the
     // glass-door reader stays LOCKED until it finishes — the player can walk back
@@ -3671,7 +3658,7 @@ class PrologueCafeteriaScene implements IScene {
     try {
       if (this.badgeFoundVo) await this.badgeFoundVo;
     } finally {
-      if (!this.disposed) this.phase = "to-glass";
+      if (!this.disposed) this.advanceQuest({ type: "BADGE_LINE_FINISHED" });
     }
   }
 
@@ -3686,9 +3673,8 @@ class PrologueCafeteriaScene implements IScene {
    * two-shot beat, then the accident begins (see runAccidentSequence).
    */
   private async triggerReachSarah(): Promise<void> {
-    this.ctx.quest.complete("reach-sarah");
+    if (!this.advanceQuest({ type: "REACH_SARAH" })) return;
     this.ctx.overlays.hideHint();
-    this.phase = "accident";
     this.sarahNav.stop();
     this.faceTowards(this.sarah, this.jack.position);
     // Keep JACK'S FIRST-PERSON camera for the whole exchange (Godot keeps the
