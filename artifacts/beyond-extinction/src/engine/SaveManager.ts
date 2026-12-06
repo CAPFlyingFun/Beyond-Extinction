@@ -37,6 +37,26 @@ export interface SaveSnapshot {
 }
 
 type SaveBook = Partial<Record<SaveSlot, SaveSnapshot>>;
+type SavePredicate = (snapshot: SaveSnapshot) => boolean;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** Browser storage is untyped: version alone cannot make a save resumable. */
+function isSnapshot(value: unknown): value is SaveSnapshot {
+  if (!isRecord(value) || !isRecord(value.inventory)) return false;
+  return value.version === SAVE_VERSION &&
+    typeof value.savedAt === "number" && Number.isFinite(value.savedAt) &&
+    value.savedAt >= 0 &&
+    typeof value.label === "string" &&
+    typeof value.scene === "string" && value.scene.length > 0 &&
+    (value.phase === undefined || typeof value.phase === "string") &&
+    typeof value.inventory.hasBadge === "boolean" &&
+    Array.isArray(value.inventory.heldItems) &&
+    value.inventory.heldItems.every((item: unknown) => typeof item === "string") &&
+    (value.flags === undefined || isRecord(value.flags));
+}
 
 class SaveManagerImpl {
   /** Set by the menu before opening a scene; the scene consumes it on enter. */
@@ -46,32 +66,38 @@ class SaveManagerImpl {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return {};
-      const book = JSON.parse(raw) as SaveBook;
-      return book && typeof book === "object" ? book : {};
+      const parsed: unknown = JSON.parse(raw);
+      if (!isRecord(parsed)) return {};
+      const book: SaveBook = {};
+      for (const slot of SAVE_SLOTS) {
+        if (isSnapshot(parsed[slot])) book[slot] = parsed[slot];
+      }
+      return book;
     } catch {
       return {};
     }
   }
 
-  private write(book: SaveBook): void {
+  private write(book: SaveBook): boolean {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(book));
+      return true;
     } catch {
-      // Storage unavailable (private mode / quota) — saves just don't persist.
+      // Storage unavailable (private mode / quota).
+      return false;
     }
   }
 
   /** Write a snapshot to a slot. `savedAt`/`version` are stamped here. */
-  save(slot: SaveSlot, snap: Omit<SaveSnapshot, "version" | "savedAt">): SaveSnapshot {
+  save(slot: SaveSlot, snap: Omit<SaveSnapshot, "version" | "savedAt">): SaveSnapshot | null {
     const full: SaveSnapshot = { ...snap, version: SAVE_VERSION, savedAt: Date.now() };
     const book = this.read();
     book[slot] = full;
-    this.write(book);
-    return full;
+    return this.write(book) ? full : null;
   }
 
   /** Autosave convenience — always the `autosave` slot. */
-  autosave(snap: Omit<SaveSnapshot, "version" | "savedAt">): SaveSnapshot {
+  autosave(snap: Omit<SaveSnapshot, "version" | "savedAt">): SaveSnapshot | null {
     return this.save("autosave", snap);
   }
 
@@ -81,19 +107,19 @@ class SaveManagerImpl {
   }
 
   /** The most recently written valid save across all slots (for "Continue"). */
-  latest(): { slot: SaveSlot; snap: SaveSnapshot } | null {
+  latest(canResume: SavePredicate = () => true): { slot: SaveSlot; snap: SaveSnapshot } | null {
     const book = this.read();
     let best: { slot: SaveSlot; snap: SaveSnapshot } | null = null;
     for (const slot of SAVE_SLOTS) {
       const snap = book[slot];
-      if (!snap || snap.version !== SAVE_VERSION) continue;
+      if (!snap || snap.version !== SAVE_VERSION || !canResume(snap)) continue;
       if (!best || snap.savedAt > best.snap.savedAt) best = { slot, snap };
     }
     return best;
   }
 
-  hasAny(): boolean {
-    return this.latest() !== null;
+  hasAny(canResume?: SavePredicate): boolean {
+    return this.latest(canResume) !== null;
   }
 
   /** All slots with their snapshot (or null) for the Load menu, in slot order. */
