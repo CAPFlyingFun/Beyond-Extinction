@@ -5,6 +5,7 @@ import {
   initialPrologueQuestState,
   prologuePhaseFor,
   prologueQuestStateForResume,
+  prologueShouldAutosave,
   type PrologueQuestEvent,
   type PrologueQuestState,
 } from "./prologueQuestFlow.ts";
@@ -169,4 +170,26 @@ test("duplicate interactions are ignored and the badge line gates the reader", (
     advancePrologueQuest(readerReady, { type: "USE_READER" }).step,
     "reach-sarah",
   );
+});
+
+test("autosaves only at stable interactive quest milestones", () => {
+  const coffeeOne = advancePrologueQuest(initialPrologueQuestState(), {
+    type: "TAKE_COFFEE",
+    index: 0,
+  });
+  const bothCoffees = advancePrologueQuest(coffeeOne, {
+    type: "TAKE_COFFEE",
+    index: 1,
+  });
+  const knock = advancePrologueQuest(bothCoffees, { type: "USE_READER" });
+  const badgeSearch = advancePrologueQuest(knock, { type: "KNOCK" });
+  const badgeVoice = advancePrologueQuest(badgeSearch, { type: "TAKE_BADGE" });
+  const badgeReady = advancePrologueQuest(badgeVoice, { type: "BADGE_LINE_FINISHED" });
+
+  assert.equal(prologueShouldAutosave(coffeeOne), true);
+  assert.equal(prologueShouldAutosave(bothCoffees), true);
+  assert.equal(prologueShouldAutosave(knock), false);
+  assert.equal(prologueShouldAutosave(badgeSearch), true);
+  assert.equal(prologueShouldAutosave(badgeVoice), false);
+  assert.equal(prologueShouldAutosave(badgeReady), true);
 });

@@ -64,6 +64,7 @@ import {
   initialPrologueQuestState,
   prologuePhaseFor,
   prologueQuestStateForResume,
+  prologueShouldAutosave,
   type PrologueQuestEvent,
   type PrologueQuestState,
 } from "./prologueQuestFlow";
@@ -2976,6 +2977,11 @@ class PrologueCafeteriaScene implements IScene {
     });
   }
 
+  /** Persist only stable quest beats; transient knock/voice states resume poorly. */
+  private checkpointStableQuest(): void {
+    if (prologueShouldAutosave(this.questFlow)) this.checkpoint();
+  }
+
   /**
    * Map any saved phase onto the nearest beat we can safely drop the player
    * into. The interactive walking beats resume exactly; the transient knock and
@@ -3515,8 +3521,8 @@ class PrologueCafeteriaScene implements IScene {
       // Both cups in hand: stay in first person and head for Lab Seven. Next stop
       // is the badge reader at the glass door — which will deny access (no badge).
       this.ctx.overlays.showHint("Take the coffees to Lab Seven — badge in at the door");
-      this.checkpoint();
     }
+    this.checkpointStableQuest();
   }
 
   /**
@@ -3534,7 +3540,7 @@ class PrologueCafeteriaScene implements IScene {
       if (this.badgeReaderLight) this.badgeReaderLight.emissive.setHex(0x2ad24a);
       this.glassDoor?.openPermanently();
       this.ctx.overlays.showToast("ACCESS GRANTED");
-      this.checkpoint();
+      this.checkpointStableQuest();
       return;
     }
     if (this.glassDenied) return; // already denied — advance to the knock beat
@@ -3581,7 +3587,7 @@ class PrologueCafeteriaScene implements IScene {
         this.ctx.dialogue.hideSubtitle();
         if (this.advanceQuest({ type: "KNOCK" })) {
           this.ctx.overlays.showHint("Find your badge — check the server room");
-          this.checkpoint();
+          this.checkpointStableQuest();
         }
         this.ctx.input.setEnabled(true);
       }
@@ -3658,7 +3664,9 @@ class PrologueCafeteriaScene implements IScene {
     try {
       if (this.badgeFoundVo) await this.badgeFoundVo;
     } finally {
-      if (!this.disposed) this.advanceQuest({ type: "BADGE_LINE_FINISHED" });
+      if (!this.disposed && this.advanceQuest({ type: "BADGE_LINE_FINISHED" })) {
+        this.checkpointStableQuest();
+      }
     }
   }
 
