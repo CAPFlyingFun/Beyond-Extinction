@@ -148,3 +148,24 @@ export function prologuePhaseFor(
       return "accident";
   }
 }
+
+/**
+ * Stable interactive milestones that are safe to restore after an unexpected
+ * mobile/PWA shutdown. Transient animation and voice-gated steps deliberately
+ * stay out of the autosave path.
+ */
+export function prologueShouldAutosave(state: PrologueQuestState): boolean {
+  switch (state.step) {
+    case "coffee-2":
+    case "reach-lab":
+    case "find-badge":
+    case "reach-sarah":
+      return true;
+    case "scan-badge":
+      return state.hasBadge && state.readerEnabled;
+    case "coffee-1":
+    case "knock":
+    case "complete":
+      return false;
+  }
+}
