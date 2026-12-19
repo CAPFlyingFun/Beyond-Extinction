@@ -117,3 +117,18 @@ test("save reports a storage write failure instead of claiming persistence", (t)
   assert.equal(saved, null);
   assert.deepEqual(SaveManager.load("manual-1"), valid);
 });
+
+test("autosave exposes the same storage failure contract", (t) => {
+  const storage = storageFor(t, { "manual-1": valid });
+  storage.setItem = () => { throw new Error("storage unavailable"); };
+
+  const saved = SaveManager.autosave({
+    label: "Prologue — grab the coffees",
+    scene: "prologue",
+    phase: "coffee",
+    inventory: { hasBadge: false, heldItems: ["coffee"] },
+  });
+
+  assert.equal(saved, null);
+  assert.deepEqual(SaveManager.load("manual-1"), valid);
+});
