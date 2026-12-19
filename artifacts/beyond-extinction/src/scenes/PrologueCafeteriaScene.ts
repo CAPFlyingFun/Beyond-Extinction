@@ -2966,7 +2966,7 @@ class PrologueCafeteriaScene implements IScene {
 
   /** Autosave the current beat + inventory. Called at each walking checkpoint. */
   private checkpoint(): void {
-    SaveManager.autosave({
+    const saved = SaveManager.autosave({
       label: this.phaseLabel(),
       scene: "prologue",
       phase: this.phase,
@@ -2975,6 +2975,7 @@ class PrologueCafeteriaScene implements IScene {
         heldItems: [...PlayerInventory.heldItems],
       },
     });
+    if (!saved) this.ctx.overlays.showToast("Autosave failed — storage unavailable");
   }
 
   /** Persist only stable quest beats; transient knock/voice states resume poorly. */
