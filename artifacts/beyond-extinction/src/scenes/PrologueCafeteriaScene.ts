@@ -62,6 +62,7 @@ import { reachablePrologueTarget } from "./prologueInteractionReach";
 import {
   advancePrologueQuest,
   initialPrologueQuestState,
+  prologueMinimapPhaseFor,
   prologuePhaseFor,
   prologueQuestStateForResume,
   prologueShouldAutosave,
@@ -4424,7 +4425,9 @@ class PrologueCafeteriaScene implements IScene {
   /** World XZ of the current objective for the minimap dot (null if none). */
   private markerForPhase(): { x: number; z: number } | null {
     const p = (v: THREE.Vector3) => ({ x: v.x, z: v.z });
-    switch (this.phase) {
+    // During badge pickup VO, navigation can move on before interaction does.
+    const markerPhase = this.phase === "to-badge" ? prologueMinimapPhaseFor(this.questFlow) : this.phase;
+    switch (markerPhase) {
       case "coffee":
         return p(this.coffeeCounterWorld);
       case "to-glass":

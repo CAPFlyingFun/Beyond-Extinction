@@ -149,6 +149,11 @@ export function prologuePhaseFor(
   }
 }
 
+/** Navigation points to the lab as soon as the badge is held, even during VO. */
+export function prologueMinimapPhaseFor(state: PrologueQuestState): PrologueQuestPhase {
+  return state.step === "scan-badge" ? "to-glass" : prologuePhaseFor(state);
+}
+
 /**
  * Stable interactive milestones that are safe to restore after an unexpected
  * mobile/PWA shutdown. Transient animation and voice-gated steps deliberately

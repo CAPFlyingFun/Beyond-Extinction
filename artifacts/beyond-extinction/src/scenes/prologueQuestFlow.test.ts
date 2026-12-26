@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   advancePrologueQuest,
   initialPrologueQuestState,
+  prologueMinimapPhaseFor,
   prologuePhaseFor,
   prologueQuestStateForResume,
   prologueShouldAutosave,
@@ -16,6 +17,21 @@ function run(
 ): PrologueQuestState {
   return events.reduce(advancePrologueQuest, state);
 }
+
+test("the minimap points back to Lab Seven after badge pickup while the reader stays locked", () => {
+  const search = prologueQuestStateForResume("to-badge");
+  assert.equal(prologueMinimapPhaseFor(search), "to-badge");
+
+  const pickedUp = advancePrologueQuest(search, { type: "TAKE_BADGE" });
+  assert.equal(prologueMinimapPhaseFor(pickedUp), "to-glass");
+  assert.equal(prologuePhaseFor(pickedUp), "to-badge");
+  assert.strictEqual(advancePrologueQuest(pickedUp, { type: "USE_READER" }), pickedUp);
+
+  const ready = advancePrologueQuest(pickedUp, { type: "BADGE_LINE_FINISHED" });
+  assert.equal(prologueMinimapPhaseFor(ready), "to-glass");
+  const scanned = advancePrologueQuest(ready, { type: "USE_READER" });
+  assert.equal(prologueMinimapPhaseFor(scanned), "to-sarah");
+});
 
 test("the ordered coffee-to-Sarah route reaches completion", () => {
   const events: PrologueQuestEvent[] = [
