@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   advancePrologueQuest,
   initialPrologueQuestState,
+  prologueCanPickUpBadge,
   prologueMinimapPhaseFor,
   prologuePhaseFor,
   prologueQuestStateForResume,
@@ -208,4 +209,13 @@ test("autosaves only at stable interactive quest milestones", () => {
   assert.equal(prologueShouldAutosave(badgeSearch), true);
   assert.equal(prologueShouldAutosave(badgeVoice), false);
   assert.equal(prologueShouldAutosave(badgeReady), true);
+});
+
+test("the badge pickup affordance ends before the reader unlocks", () => {
+  const search = prologueQuestStateForResume("to-badge");
+  assert.equal(prologueCanPickUpBadge(search), true);
+  const held = advancePrologueQuest(search, { type: "TAKE_BADGE" });
+  assert.equal(prologuePhaseFor(held), "to-badge");
+  assert.equal(prologueCanPickUpBadge(held), false);
+  assert.equal(prologueCanPickUpBadge(prologueQuestStateForResume("to-badge", true)), false);
 });
