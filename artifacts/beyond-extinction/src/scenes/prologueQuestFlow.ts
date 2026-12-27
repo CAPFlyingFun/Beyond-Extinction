@@ -85,6 +85,11 @@ export function prologueQuestStateForResume(
   }
 }
 
+/** The pickup affordances end immediately, even while its voice line plays. */
+export function prologueCanPickUpBadge(state: PrologueQuestState): boolean {
+  return state.step === "find-badge";
+}
+
 export function advancePrologueQuest(
   state: PrologueQuestState,
   event: PrologueQuestEvent,
@@ -111,7 +116,7 @@ export function advancePrologueQuest(
     case "KNOCK":
       return state.step === "knock" ? { ...state, step: "find-badge" } : state;
     case "TAKE_BADGE":
-      return state.step === "find-badge"
+      return prologueCanPickUpBadge(state)
         ? { ...state, step: "scan-badge", hasBadge: true, readerEnabled: false }
         : state;
     case "BADGE_LINE_FINISHED":

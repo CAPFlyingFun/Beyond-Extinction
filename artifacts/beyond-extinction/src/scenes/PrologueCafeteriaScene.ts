@@ -62,6 +62,7 @@ import { reachablePrologueTarget } from "./prologueInteractionReach";
 import {
   advancePrologueQuest,
   initialPrologueQuestState,
+  prologueCanPickUpBadge,
   prologueMinimapPhaseFor,
   prologuePhaseFor,
   prologueQuestStateForResume,
@@ -2077,13 +2078,13 @@ class PrologueCafeteriaScene implements IScene {
       object: badge,
       promptText: "Pick up your badge",
       interactRange: 6.5,
-      isEnabled: () => this.phase === "to-badge",
+      isEnabled: () => prologueCanPickUpBadge(this.questFlow),
       interacted: () => this.onPickUpBadge(),
     });
     this.addHighlight(
       badge,
       { color: "story", icon: "\u{1FAAA}", radius: 1.4, markerHeight: 2.6 },
-      () => this.phase === "to-badge",
+      () => prologueCanPickUpBadge(this.questFlow),
     );
   }
 
