@@ -132,3 +132,23 @@ test("autosave exposes the same storage failure contract", (t) => {
   assert.equal(saved, null);
   assert.deepEqual(SaveManager.load("manual-1"), valid);
 });
+
+test("a failed storage read cannot overwrite existing checkpoints", (t) => {
+  const previous = { ...valid, savedAt: 200 };
+  const storage = storageFor(t, { autosave: previous, "manual-1": valid });
+  const originalRead = storage.getItem;
+  storage.getItem = () => { throw new Error("storage read unavailable"); };
+
+  assert.equal(SaveManager.autosave({
+    label: "Reach Sarah",
+    scene: "prologue",
+    phase: "to-sarah",
+    inventory: valid.inventory,
+  }), null);
+  SaveManager.clear("manual-1");
+  assert.equal(SaveManager.latest(), null);
+
+  storage.getItem = originalRead;
+  assert.deepEqual(SaveManager.latest(), { slot: "autosave", snap: previous });
+  assert.deepEqual(SaveManager.load("manual-1"), valid);
+});
