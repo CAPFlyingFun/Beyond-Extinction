@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { SaveManager, type SaveSnapshot } from "./SaveManager.ts";
+import { prologueQuestStateForResume } from "../scenes/prologueQuestFlow.ts";
 
 function storageFor(t: TestContext, book: unknown): Storage {
   const values = new Map([["beyond-extinction.saves.v1", JSON.stringify(book)]]);
@@ -151,4 +152,39 @@ test("a failed storage read cannot overwrite existing checkpoints", (t) => {
   storage.getItem = originalRead;
   assert.deepEqual(SaveManager.latest(), { slot: "autosave", snap: previous });
   assert.deepEqual(SaveManager.load("manual-1"), valid);
+});
+
+test("Continue resumes the last coffee checkpoint after a rejected write and advances after retry", (t) => {
+  const storage = storageFor(t, {});
+  const firstCup = {
+    label: "Collect the second coffee",
+    scene: "prologue",
+    phase: "coffee",
+    inventory: { hasBadge: false, heldItems: ["coffee"] },
+  };
+  const secondCup = {
+    ...firstCup,
+    label: "Head to Lab Seven",
+    phase: "to-glass",
+    inventory: { hasBadge: false, heldItems: ["coffee", "coffee"] },
+  };
+  const resume = () => {
+    const checkpoint = SaveManager.latest();
+    assert.equal(checkpoint?.slot, "autosave");
+    const snap = checkpoint!.snap;
+    assert.ok(snap.phase === "coffee" || snap.phase === "to-glass");
+    return prologueQuestStateForResume(snap.phase, snap.inventory.hasBadge, snap.inventory.heldItems);
+  };
+
+  assert.ok(SaveManager.autosave(firstCup));
+  const write = storage.setItem;
+  storage.setItem = () => { throw new Error("quota exceeded"); };
+  assert.equal(SaveManager.autosave(secondCup), null);
+  assert.equal(resume().step, "coffee-2");
+  assert.equal(resume().coffeeCount, 1);
+
+  storage.setItem = write;
+  assert.ok(SaveManager.autosave(secondCup));
+  assert.equal(resume().step, "reach-lab");
+  assert.equal(resume().coffeeCount, 2);
 });
