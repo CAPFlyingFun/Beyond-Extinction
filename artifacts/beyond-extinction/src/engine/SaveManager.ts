@@ -62,9 +62,15 @@ class SaveManagerImpl {
   /** Set by the menu before opening a scene; the scene consumes it on enter. */
   private pendingResume: SaveSnapshot | null = null;
 
-  private read(): SaveBook {
+  private read(): SaveBook | null {
+    let raw: string | null;
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      raw = localStorage.getItem(STORAGE_KEY);
+    } catch {
+      // A failed read must not be treated as an empty book by writers.
+      return null;
+    }
+    try {
       if (!raw) return {};
       const parsed: unknown = JSON.parse(raw);
       if (!isRecord(parsed)) return {};
@@ -92,6 +98,7 @@ class SaveManagerImpl {
   save(slot: SaveSlot, snap: Omit<SaveSnapshot, "version" | "savedAt">): SaveSnapshot | null {
     const full: SaveSnapshot = { ...snap, version: SAVE_VERSION, savedAt: Date.now() };
     const book = this.read();
+    if (!book) return null;
     book[slot] = full;
     return this.write(book) ? full : null;
   }
@@ -102,13 +109,14 @@ class SaveManagerImpl {
   }
 
   load(slot: SaveSlot): SaveSnapshot | null {
-    const snap = this.read()[slot];
+    const snap = this.read()?.[slot];
     return snap && snap.version === SAVE_VERSION ? snap : null;
   }
 
   /** The most recently written valid save across all slots (for "Continue"). */
   latest(canResume: SavePredicate = () => true): { slot: SaveSlot; snap: SaveSnapshot } | null {
     const book = this.read();
+    if (!book) return null;
     let best: { slot: SaveSlot; snap: SaveSnapshot } | null = null;
     for (const slot of SAVE_SLOTS) {
       const snap = book[slot];
@@ -124,7 +132,7 @@ class SaveManagerImpl {
 
   /** All slots with their snapshot (or null) for the Load menu, in slot order. */
   list(): Array<{ slot: SaveSlot; snap: SaveSnapshot | null }> {
-    const book = this.read();
+    const book = this.read() ?? {};
     return SAVE_SLOTS.map((slot) => {
       const snap = book[slot];
       return { slot, snap: snap && snap.version === SAVE_VERSION ? snap : null };
@@ -133,6 +141,7 @@ class SaveManagerImpl {
 
   clear(slot: SaveSlot): void {
     const book = this.read();
+    if (!book) return;
     delete book[slot];
     this.write(book);
   }

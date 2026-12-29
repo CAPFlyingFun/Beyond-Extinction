@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { SaveManager, type SaveSnapshot } from "./SaveManager.ts";
+import { prologueQuestStateForResume } from "../scenes/prologueQuestFlow.ts";
 
 function storageFor(t: TestContext, book: unknown): Storage {
   const values = new Map([["beyond-extinction.saves.v1", JSON.stringify(book)]]);
@@ -116,4 +117,74 @@ test("save reports a storage write failure instead of claiming persistence", (t)
 
   assert.equal(saved, null);
   assert.deepEqual(SaveManager.load("manual-1"), valid);
+});
+
+test("autosave exposes the same storage failure contract", (t) => {
+  const storage = storageFor(t, { "manual-1": valid });
+  storage.setItem = () => { throw new Error("storage unavailable"); };
+
+  const saved = SaveManager.autosave({
+    label: "Prologue — grab the coffees",
+    scene: "prologue",
+    phase: "coffee",
+    inventory: { hasBadge: false, heldItems: ["coffee"] },
+  });
+
+  assert.equal(saved, null);
+  assert.deepEqual(SaveManager.load("manual-1"), valid);
+});
+
+test("a failed storage read cannot overwrite existing checkpoints", (t) => {
+  const previous = { ...valid, savedAt: 200 };
+  const storage = storageFor(t, { autosave: previous, "manual-1": valid });
+  const originalRead = storage.getItem;
+  storage.getItem = () => { throw new Error("storage read unavailable"); };
+
+  assert.equal(SaveManager.autosave({
+    label: "Reach Sarah",
+    scene: "prologue",
+    phase: "to-sarah",
+    inventory: valid.inventory,
+  }), null);
+  SaveManager.clear("manual-1");
+  assert.equal(SaveManager.latest(), null);
+
+  storage.getItem = originalRead;
+  assert.deepEqual(SaveManager.latest(), { slot: "autosave", snap: previous });
+  assert.deepEqual(SaveManager.load("manual-1"), valid);
+});
+
+test("Continue resumes the last coffee checkpoint after a rejected write and advances after retry", (t) => {
+  const storage = storageFor(t, {});
+  const firstCup = {
+    label: "Collect the second coffee",
+    scene: "prologue",
+    phase: "coffee",
+    inventory: { hasBadge: false, heldItems: ["coffee"] },
+  };
+  const secondCup = {
+    ...firstCup,
+    label: "Head to Lab Seven",
+    phase: "to-glass",
+    inventory: { hasBadge: false, heldItems: ["coffee", "coffee"] },
+  };
+  const resume = () => {
+    const checkpoint = SaveManager.latest();
+    assert.equal(checkpoint?.slot, "autosave");
+    const snap = checkpoint!.snap;
+    assert.ok(snap.phase === "coffee" || snap.phase === "to-glass");
+    return prologueQuestStateForResume(snap.phase, snap.inventory.hasBadge, snap.inventory.heldItems);
+  };
+
+  assert.ok(SaveManager.autosave(firstCup));
+  const write = storage.setItem;
+  storage.setItem = () => { throw new Error("quota exceeded"); };
+  assert.equal(SaveManager.autosave(secondCup), null);
+  assert.equal(resume().step, "coffee-2");
+  assert.equal(resume().coffeeCount, 1);
+
+  storage.setItem = write;
+  assert.ok(SaveManager.autosave(secondCup));
+  assert.equal(resume().step, "reach-lab");
+  assert.equal(resume().coffeeCount, 2);
 });
