@@ -179,3 +179,17 @@ export function prologueShouldAutosave(state: PrologueQuestState): boolean {
       return false;
   }
 }
+
+/** Objective text for the save menu and the hint shown on Continue. */
+export function prologueObjectiveLabel(state: PrologueQuestState): string {
+  switch (state.step) {
+    case "coffee-1": return "grab the coffees";
+    case "coffee-2": return "collect the second coffee";
+    case "reach-lab": return "badge in at Lab Seven";
+    case "knock": return "knock on the lab door";
+    case "find-badge": return "find your badge";
+    case "scan-badge": return "scan your badge at Lab Seven";
+    case "reach-sarah": return "reach Sarah";
+    case "complete": return "Lab Seven";
+  }
+}

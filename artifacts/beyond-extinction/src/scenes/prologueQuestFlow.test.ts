@@ -5,6 +5,7 @@ import {
   initialPrologueQuestState,
   prologueCanPickUpBadge,
   prologueMinimapPhaseFor,
+  prologueObjectiveLabel,
   prologuePhaseFor,
   prologueQuestStateForResume,
   prologueShouldAutosave,
@@ -218,4 +219,15 @@ test("the badge pickup affordance ends before the reader unlocks", () => {
   assert.equal(prologuePhaseFor(held), "to-badge");
   assert.equal(prologueCanPickUpBadge(held), false);
   assert.equal(prologueCanPickUpBadge(prologueQuestStateForResume("to-badge", true)), false);
+});
+
+test("checkpoint labels follow the next objective rather than the shared scene phase", () => {
+  const coffee = prologueQuestStateForResume("coffee", false, ["coffee"]);
+  assert.equal(prologueObjectiveLabel(coffee), "collect the second coffee");
+  const search = prologueQuestStateForResume("to-badge");
+  assert.equal(prologueObjectiveLabel(search), "find your badge");
+  const held = advancePrologueQuest(search, { type: "TAKE_BADGE" });
+  assert.equal(prologueObjectiveLabel(held), "scan your badge at Lab Seven");
+  assert.equal(prologueObjectiveLabel(prologueQuestStateForResume("to-badge", true)),
+    prologueObjectiveLabel(held));
 });

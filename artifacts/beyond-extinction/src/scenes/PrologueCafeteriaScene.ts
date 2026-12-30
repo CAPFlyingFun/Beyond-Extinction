@@ -64,6 +64,7 @@ import {
   initialPrologueQuestState,
   prologueCanPickUpBadge,
   prologueMinimapPhaseFor,
+  prologueObjectiveLabel,
   prologuePhaseFor,
   prologueQuestStateForResume,
   prologueShouldAutosave,
@@ -2936,20 +2937,7 @@ class PrologueCafeteriaScene implements IScene {
    * Load list so the player recognises where they left off.
    */
   private phaseLabel(): string {
-    switch (this.phase) {
-      case "coffee":
-        return "Prologue — grab the coffees";
-      case "to-glass":
-        return "Prologue — badge in at Lab Seven";
-      case "knock":
-        return "Prologue — knock on the lab door";
-      case "to-badge":
-        return "Prologue — find your badge";
-      case "to-sarah":
-        return "Prologue — reach Sarah";
-      default:
-        return "Prologue — Lab Seven";
-    }
+    return `Prologue — ${prologueObjectiveLabel(this.questFlow)}`;
   }
 
   /** Manual save (from the inventory screen) into the first manual slot. */
