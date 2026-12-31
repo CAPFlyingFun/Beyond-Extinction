@@ -6,6 +6,7 @@ import {
   prologueCanPickUpBadge,
   prologueMinimapPhaseFor,
   prologueObjectiveLabel,
+  prologueCheckpointLabel,
   prologuePhaseFor,
   prologueQuestStateForResume,
   prologueShouldAutosave,
@@ -230,4 +231,11 @@ test("checkpoint labels follow the next objective rather than the shared scene p
   assert.equal(prologueObjectiveLabel(held), "scan your badge at Lab Seven");
   assert.equal(prologueObjectiveLabel(prologueQuestStateForResume("to-badge", true)),
     prologueObjectiveLabel(held));
+});
+
+test("manual checkpoint labels describe the objective restored after a transient beat", () => {
+  assert.equal(prologueCheckpointLabel("knock", false, ["coffee", "coffee"]),
+    "Prologue — badge in at Lab Seven");
+  assert.equal(prologueCheckpointLabel("sarah-power", true, ["badge"]),
+    "Prologue — reach Sarah");
 });

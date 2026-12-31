@@ -193,3 +193,30 @@ export function prologueObjectiveLabel(state: PrologueQuestState): string {
     case "complete": return "Lab Seven";
   }
 }
+
+/** Map transient saved beats to the walkable phase restored on Continue. */
+export function resolvePrologueResumePhase(saved: string | undefined): Parameters<typeof prologueQuestStateForResume>[0] {
+  switch (saved) {
+    case "to-glass":
+    case "knock":
+      return "to-glass";
+    case "to-badge":
+      return "to-badge";
+    case "to-sarah":
+    case "accident":
+    case "sarah-flashlight":
+    case "sarah-power":
+    case "cutscene":
+    case "done":
+      return "to-sarah";
+    default:
+      return "coffee";
+  }
+}
+
+export function prologueCheckpointLabel(
+  phase: string, hasBadge: boolean, heldItems: readonly string[],
+): string {
+  const resumed = prologueQuestStateForResume(resolvePrologueResumePhase(phase), hasBadge, heldItems);
+  return `Prologue — ${prologueObjectiveLabel(resumed)}`;
+}

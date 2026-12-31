@@ -65,6 +65,8 @@ import {
   prologueCanPickUpBadge,
   prologueMinimapPhaseFor,
   prologueObjectiveLabel,
+  prologueCheckpointLabel,
+  resolvePrologueResumePhase,
   prologuePhaseFor,
   prologueQuestStateForResume,
   prologueShouldAutosave,
@@ -476,7 +478,7 @@ class PrologueCafeteriaScene implements IScene {
     // open (journal narration) is skipped and the player is dropped in mid-flow.
     const resume = SaveManager.consumeResume();
     if (resume && resume.scene === "prologue") {
-      this.resumeAt = this.resolveResumePhase(resume.phase);
+      this.resumeAt = resolvePrologueResumePhase(resume.phase);
       this.resumeHasBadge = resume.inventory.hasBadge;
       this.resumeHeldItems = [...resume.inventory.heldItems];
     }
@@ -2943,7 +2945,7 @@ class PrologueCafeteriaScene implements IScene {
   /** Manual save (from the inventory screen) into the first manual slot. */
   private manualSave(): void {
     const saved = SaveManager.save("manual-1", {
-      label: this.phaseLabel(),
+      label: prologueCheckpointLabel(this.phase, PlayerInventory.hasBadge, PlayerInventory.heldItems),
       scene: "prologue",
       phase: this.phase,
       inventory: {
@@ -2957,7 +2959,7 @@ class PrologueCafeteriaScene implements IScene {
   /** Autosave the current beat + inventory. Called at each walking checkpoint. */
   private checkpoint(): void {
     const saved = SaveManager.autosave({
-      label: this.phaseLabel(),
+      label: prologueCheckpointLabel(this.phase, PlayerInventory.hasBadge, PlayerInventory.heldItems),
       scene: "prologue",
       phase: this.phase,
       inventory: {
@@ -2971,31 +2973,6 @@ class PrologueCafeteriaScene implements IScene {
   /** Persist only stable quest beats; transient knock/voice states resume poorly. */
   private checkpointStableQuest(): void {
     if (prologueShouldAutosave(this.questFlow)) this.checkpoint();
-  }
-
-  /**
-   * Map any saved phase onto the nearest beat we can safely drop the player
-   * into. The interactive walking beats resume exactly; the transient knock and
-   * the scripted accident/cutscene fold back to the last walkable beat (the
-   * player re-plays that short stretch rather than resuming inside a cutscene).
-   */
-  private resolveResumePhase(saved: string | undefined): ResumePhase {
-    switch (saved) {
-      case "to-glass":
-      case "knock":
-        return "to-glass";
-      case "to-badge":
-        return "to-badge";
-      case "to-sarah":
-      case "accident":
-      case "sarah-flashlight":
-      case "sarah-power":
-      case "cutscene":
-      case "done":
-        return "to-sarah";
-      default:
-        return "coffee";
-    }
   }
 
   /**
