@@ -179,3 +179,44 @@ export function prologueShouldAutosave(state: PrologueQuestState): boolean {
       return false;
   }
 }
+
+/** Objective text for the save menu and the hint shown on Continue. */
+export function prologueObjectiveLabel(state: PrologueQuestState): string {
+  switch (state.step) {
+    case "coffee-1": return "grab the coffees";
+    case "coffee-2": return "collect the second coffee";
+    case "reach-lab": return "badge in at Lab Seven";
+    case "knock": return "knock on the lab door";
+    case "find-badge": return "find your badge";
+    case "scan-badge": return "scan your badge at Lab Seven";
+    case "reach-sarah": return "reach Sarah";
+    case "complete": return "Lab Seven";
+  }
+}
+
+/** Map transient saved beats to the walkable phase restored on Continue. */
+export function resolvePrologueResumePhase(saved: string | undefined): Parameters<typeof prologueQuestStateForResume>[0] {
+  switch (saved) {
+    case "to-glass":
+    case "knock":
+      return "to-glass";
+    case "to-badge":
+      return "to-badge";
+    case "to-sarah":
+    case "accident":
+    case "sarah-flashlight":
+    case "sarah-power":
+    case "cutscene":
+    case "done":
+      return "to-sarah";
+    default:
+      return "coffee";
+  }
+}
+
+export function prologueCheckpointLabel(
+  phase: string, hasBadge: boolean, heldItems: readonly string[],
+): string {
+  const resumed = prologueQuestStateForResume(resolvePrologueResumePhase(phase), hasBadge, heldItems);
+  return `Prologue — ${prologueObjectiveLabel(resumed)}`;
+}
