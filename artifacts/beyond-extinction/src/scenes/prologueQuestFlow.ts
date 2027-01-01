@@ -215,7 +215,7 @@ export function resolvePrologueResumePhase(saved: string | undefined): Parameter
 }
 
 export function prologueCheckpointLabel(
-  phase: string, hasBadge: boolean, heldItems: readonly string[],
+  phase: string | undefined, hasBadge: boolean, heldItems: readonly string[],
 ): string {
   const resumed = prologueQuestStateForResume(resolvePrologueResumePhase(phase), hasBadge, heldItems);
   return `Prologue — ${prologueObjectiveLabel(resumed)}`;

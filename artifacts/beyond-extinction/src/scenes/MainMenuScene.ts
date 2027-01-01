@@ -1,3 +1,4 @@
+import { saveSlotLabel } from "./saveSlotLabel";
 import * as THREE from "three";
 import type { IScene, SceneContext, SceneFactory } from "../engine/IScene";
 import { CameraManager } from "../engine/CameraManager";
@@ -241,6 +242,7 @@ class MainMenuScene implements IScene {
   private showLoad(): void {
     if (this.loadEl) return;
     const now = Date.now();
+    const labels = new Map<string, string>();
     const rows = SaveManager.list()
       .map(({ slot, snap }) => {
         const isAuto = slot === "autosave";
@@ -251,9 +253,10 @@ class MainMenuScene implements IScene {
         if (!canResumeSave(snap)) {
           return `<div class="be-load__row be-load__row--empty"><span class="be-load__slot">${slotName}</span><span class="be-load__meta">Unavailable</span></div>`;
         }
+        labels.set(slot, saveSlotLabel(snap));
         return `<button class="be-load__row" data-slot="${slot}">
             <span class="be-load__slot">${slotName}</span>
-            <span class="be-load__label">${snap.label}</span>
+            <span class="be-load__label"></span>
             <span class="be-load__meta">${timeAgo(snap.savedAt, now)}</span>
           </button>`;
       })
@@ -280,6 +283,8 @@ class MainMenuScene implements IScene {
       }, 300);
     };
     el.querySelectorAll<HTMLButtonElement>(".be-load__row[data-slot]").forEach((row) => {
+      const label = row.querySelector(".be-load__label");
+      if (label) label.textContent = labels.get(row.dataset.slot ?? "") ?? "";
       row.addEventListener("click", () => {
         const slot = row.dataset.slot as Parameters<typeof SaveManager.load>[0];
         const snap = SaveManager.load(slot);
