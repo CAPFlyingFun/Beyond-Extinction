@@ -1,3 +1,4 @@
+import { applyPrologueLabAccess } from "./prologueLabAccess";
 import * as THREE from "three";
 import {
   M,
@@ -3008,7 +3009,7 @@ class PrologueCafeteriaScene implements IScene {
       }
       this.glassDenied = true;
       this.badgeSpotted = true;
-      if (phase === "to-sarah") this.glassDoor?.openPermanently();
+      applyPrologueLabAccess(this.questFlow, this.glassDoor, this.badgeReaderLight);
     }
 
     // Drop the player at a sensible spot facing their next objective.
@@ -3505,8 +3506,7 @@ class PrologueCafeteriaScene implements IScene {
       if (!this.advanceQuest({ type: "USE_READER" })) return;
       // Valid scan: green light, permanent open, on to Sarah.
       this.ctx.audio.playSfx("badge-accept");
-      if (this.badgeReaderLight) this.badgeReaderLight.emissive.setHex(0x2ad24a);
-      this.glassDoor?.openPermanently();
+      applyPrologueLabAccess(this.questFlow, this.glassDoor, this.badgeReaderLight);
       this.ctx.overlays.showToast("ACCESS GRANTED");
       this.checkpointStableQuest();
       return;
